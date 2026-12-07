@@ -1,0 +1,284 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  :root { color-scheme: dark; --divider: #3b3b3b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 76px; overflow: hidden; background: var(--divider); }
+  body { font: 13px system-ui, "Segoe UI", sans-serif; color: #eee; user-select: none; }
+
+  /* ---- global bar ---- */
+  #top {
+    height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    background: #101010; border-bottom: 1px solid #262626;
+  }
+  .spacer { flex: 1; }
+  button {
+    background: transparent; color: #bbb; border: 0; border-radius: 6px;
+    min-width: 26px; height: 26px; cursor: pointer; font: inherit;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  }
+  button:hover:not(:disabled) { background: #2c2c2c; color: #fff; }
+  button:disabled { opacity: .3; cursor: default; }
+  button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2;
+               stroke-linecap: round; stroke-linejoin: round; }
+  .add { border: 1px solid #333; padding: 0 12px; height: 28px; color: #ddd; }
+  input {
+    height: 28px; width: 170px; background: #1c1c1c; color: #eee; font: inherit;
+    border: 1px solid #555; border-radius: 6px; padding: 0 8px; outline: none;
+  }
+  .group { display: flex; align-items: center; gap: 2px; color: #aaa; }
+  .group b { min-width: 44px; text-align: center; font-weight: 500; }
+  .lang { border: 1px solid #333; border-radius: 6px; padding: 1px; gap: 1px; }
+  .lang button { min-width: 32px; height: 24px; font-size: 12px; font-weight: 600; }
+  .lang button.active { background: #e8e8e8; color: #111; }
+
+  /* ---- per-column bars ---- */
+  #cols { position: relative; height: 36px; background: var(--divider); }
+  .cell {
+    position: absolute; top: 0; height: 36px; display: flex; align-items: center; gap: 1px;
+    padding: 0 6px; background: #171717; border-bottom: 1px solid #262626; overflow: hidden;
+  }
+  .cell .name {
+    flex: 1; min-width: 0; margin: 0 6px; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; color: #ddd; font-weight: 600; cursor: text;
+  }
+  .cell input.rename { flex: 1; min-width: 0; width: auto; margin: 0 6px; height: 24px; }
+  .sep { width: 1px; height: 16px; background: #2f2f2f; margin: 0 3px; }
+  .spin svg { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  button.danger { color: #ff8f8f; background: #3a1c1c; padding: 0 8px; font-size: 12px; font-weight: 600; }
+  button.danger:hover { background: #5a2525; color: #fff; }
+</style>
+</head>
+<body>
+  <div id="top">
+    <div id="addbox"></div>
+    <div class="spacer"></div>
+    <div class="group">
+      <button id="zout"></button>
+      <b id="zval">100%</b>
+      <button id="zin"></button>
+    </div>
+    <div class="group lang" id="lang"></div>
+  </div>
+  <div id="cols"></div>
+
+<script>
+  const I18N = {
+    id: {
+      add: '+ Tambah akun',
+      addPlaceholder: 'Nama akun, lalu Enter',
+      account: 'Akun',
+      back: 'Kembali',
+      forward: 'Maju',
+      home: 'Ke beranda Threads',
+      reload: 'Muat ulang',
+      top: 'Gulir ke atas',
+      remove: 'Hapus kolom dan logout',
+      removeConfirm: 'Yakin hapus?',
+      removeConfirmTitle: 'Klik sekali lagi untuk menghapus kolom dan sesi login',
+      rename: 'Klik dua kali untuk ganti nama',
+      zoomOut: 'Perkecil',
+      zoomIn: 'Perbesar',
+      language: 'Bahasa',
+    },
+    en: {
+      add: '+ Add account',
+      addPlaceholder: 'Account name, then Enter',
+      account: 'Account',
+      back: 'Back',
+      forward: 'Forward',
+      home: 'Go to Threads home',
+      reload: 'Reload',
+      top: 'Scroll to top',
+      remove: 'Remove column and log out',
+      removeConfirm: 'Sure?',
+      removeConfirmTitle: 'Click again to remove the column and its login session',
+      rename: 'Double-click to rename',
+      zoomOut: 'Zoom out',
+      zoomIn: 'Zoom in',
+      language: 'Language',
+    },
+  };
+
+  const ICONS = {
+    back: '<path d="M15 5l-7 7 7 7"/>',
+    forward: '<path d="M9 5l7 7-7 7"/>',
+    home: '<path d="M3 11.5L12 4l9 7.5M5.5 10v9.5h13V10"/>',
+    reload: '<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5"/>',
+    top: '<path d="M5 4h14M12 20V8M6 14l6-6 6 6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    minus: '<path d="M5 12h14"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+  };
+  const svg = (name) => `<svg viewBox="0 0 24 24">${ICONS[name]}</svg>`;
+
+  let S = { accounts: [], zoom: 1, lang: 'en', cols: [], nav: {} };
+  let adding = false;
+  let renaming = false;
+  let pendingCols = false;
+  let armedId = null;
+  let armedTimer = null;
+
+  const t = (k) => (I18N[S.lang] || I18N.en)[k];
+  const $ = (id) => document.getElementById(id);
+
+  function mkBtn(icon, title, onClick, opts = {}) {
+    const b = document.createElement('button');
+    b.innerHTML = svg(icon);
+    b.title = title;
+    if (opts.disabled) b.disabled = true;
+    if (opts.className) b.className = opts.className;
+    b.onclick = onClick;
+    return b;
+  }
+
+  // ---------- global bar ----------
+  function renderTop() {
+    $('zval').textContent = Math.round(S.zoom * 100) + '%';
+    const zout = $('zout'), zin = $('zin');
+    zout.innerHTML = svg('minus'); zout.title = t('zoomOut');
+    zin.innerHTML = svg('plus');   zin.title = t('zoomIn');
+    zout.onclick = () => window.deck.zoom(S.zoom - 0.05);
+    zin.onclick = () => window.deck.zoom(S.zoom + 0.05);
+
+    const lang = $('lang');
+    lang.title = t('language');
+    lang.innerHTML = '';
+    for (const code of ['id', 'en']) {
+      const b = document.createElement('button');
+      b.textContent = code.toUpperCase();
+      if (S.lang === code) b.className = 'active';
+      b.onclick = () => window.deck.lang(code);
+      lang.append(b);
+    }
+
+    if (!adding) showAddButton();
+  }
+
+  function showAddButton() {
+    const box = $('addbox');
+    box.innerHTML = '';
+    const b = document.createElement('button');
+    b.className = 'add';
+    b.textContent = t('add');
+    b.onclick = showAddInput;
+    box.append(b);
+  }
+
+  function showAddInput() {
+    adding = true;
+    const box = $('addbox');
+    box.innerHTML = '';
+    const i = document.createElement('input');
+    i.placeholder = t('addPlaceholder');
+    let done = false;
+    const finish = () => { if (done) return; done = true; adding = false; showAddButton(); };
+    i.onkeydown = (e) => {
+      if (e.key === 'Enter') { window.deck.add(i.value); finish(); }
+      if (e.key === 'Escape') finish();
+    };
+    i.onblur = () => setTimeout(finish, 120);
+    box.append(i);
+    i.focus();
+  }
+
+  // ---------- per-column bars ----------
+  function labelOf(acc, index) {
+    return acc.name || `${t('account')} ${index + 1}`;
+  }
+
+  function renderCols() {
+    const wrap = $('cols');
+    wrap.innerHTML = '';
+    for (const col of S.cols) {
+      const index = S.accounts.findIndex((a) => a.id === col.id);
+      if (index < 0) continue;
+      const acc = S.accounts[index];
+      const nav = S.nav[col.id] || {};
+
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.style.left = col.x + 'px';
+      cell.style.width = col.width + 'px';
+
+      const act = (a) => () => window.deck.nav(col.id, a);
+      cell.append(
+        mkBtn('back', t('back'), act('back'), { disabled: !nav.back }),
+        mkBtn('forward', t('forward'), act('forward'), { disabled: !nav.fwd }),
+        mkBtn('home', t('home'), act('home')),
+        mkBtn('reload', t('reload'), act('reload'), { className: nav.loading ? 'spin' : '' }),
+        mkBtn('top', t('top'), act('top')),
+      );
+
+      const sep = document.createElement('div');
+      sep.className = 'sep';
+      cell.append(sep);
+
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = labelOf(acc, index);
+      name.title = t('rename');
+      name.ondblclick = () => startRename(cell, name, acc, index);
+      cell.append(name);
+
+      if (armedId === col.id) {
+        const sure = document.createElement('button');
+        sure.className = 'danger';
+        sure.textContent = t('removeConfirm');
+        sure.title = t('removeConfirmTitle');
+        sure.onclick = () => { armedId = null; clearTimeout(armedTimer); window.deck.remove(col.id); };
+        cell.append(sure);
+      } else {
+        cell.append(mkBtn('close', t('remove'), () => arm(col.id)));
+      }
+      wrap.append(cell);
+    }
+  }
+
+  function arm(id) {
+    armedId = id;
+    clearTimeout(armedTimer);
+    armedTimer = setTimeout(() => { armedId = null; renderCols(); }, 3000);
+    renderCols();
+  }
+
+  function startRename(cell, nameEl, acc, index) {
+    renaming = true;
+    const i = document.createElement('input');
+    i.className = 'rename';
+    i.value = acc.name || '';
+    i.placeholder = labelOf(acc, index);
+    let done = false;
+    const finish = (save) => {
+      if (done) return;
+      done = true;
+      renaming = false;
+      if (save) window.deck.rename(acc.id, i.value);
+      renderCols();
+    };
+    i.onkeydown = (e) => {
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') finish(false);
+    };
+    i.onblur = () => finish(true);
+    cell.replaceChild(i, nameEl);
+    i.focus();
+    i.select();
+  }
+
+  // ---------- wiring ----------
+  function apply(s) {
+    S = s;
+    renderTop();
+    if (renaming) pendingCols = true; else renderCols();
+  }
+
+  window.deck.onState(apply);
+  window.deck.state().then((s) => { if (s) apply(s); });
+</script>
+</body>
+</html>

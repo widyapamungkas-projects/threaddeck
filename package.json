@@ -1,0 +1,41 @@
+{
+  "name": "threaddeck",
+  "version": "0.2.0",
+  "description": "A TweetDeck-style multi-account column viewer for Threads, built with Electron",
+  "author": "Widya",
+  "license": "MIT",
+  "homepage": "https://github.com/widyapamungkas-projects/threaddeck",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/widyapamungkas-projects/threaddeck.git"
+  },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable --x64 --publish never",
+    "build:dir": "electron-builder --win dir --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.widya.threaddeck",
+    "productName": "Threads Deck",
+    "artifactName": "ThreadDeck-${version}-portable.exe",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "toolbar.html",
+      "package.json",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "build/icon.ico"
+    }
+  }
+}
